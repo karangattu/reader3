@@ -15,12 +15,23 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import FontAwesome from "@expo/vector-icons/FontAwesome";
 import { formatPageInfo, calculatePdfChunks, sanitizePdfUri, getCompositeImageFilename, calculateCompositeLayout } from "../utils/pdfHelpers.ts";
 import { PDFJS_BOOTSTRAP, PDFJS_DOCUMENT_OPTIONS } from "../utils/pdfjsBootstrap.ts";
+import {
+    acknowledgePdfChunk,
+    createPdfChunkSender,
+    isPdfChunkSendComplete,
+    takeChunksToSend,
+    type PdfChunkSenderState,
+} from "../utils/pdfChunkSender.ts";
+
+const PDF_CHUNK_SIZE = 256 * 1024;
+const PDF_CHUNK_WINDOW = 4;
 
 export default function PDFReaderScreen() {
     const route = useRoute<any>();
     const navigation = useNavigation<any>();
     const book = route.params?.book as BookEntry;
     const webviewRef = useRef<WebView<object>>(null);
+    const chunkSendRef = useRef<{ state: PdfChunkSenderState; base64Data: string } | null>(null);
     const insets = useSafeAreaInsets();
 
     const [totalPages, setTotalPages] = useState(0);
@@ -64,22 +75,42 @@ export default function PDFReaderScreen() {
         }
     }, [book?.uri, loadProgress]);
 
+    useEffect(() => () => {
+        // Release the base64 copy when leaving mid-transfer.
+        chunkSendRef.current = null;
+    }, []);
+
+    const pumpPdfChunks = useCallback(() => {
+        const send = chunkSendRef.current;
+        const webview = webviewRef.current;
+        if (!send || !webview) return;
+
+        for (const index of takeChunksToSend(send.state, PDF_CHUNK_WINDOW)) {
+            const chunk = send.base64Data.substring(index * PDF_CHUNK_SIZE, (index + 1) * PDF_CHUNK_SIZE);
+            webview.injectJavaScript(`
+                if (window.receivePdfChunk) {
+                    window.receivePdfChunk(${index}, ${send.state.total}, ${JSON.stringify(chunk)});
+                }
+                true;
+            `);
+        }
+
+        // Every chunk has been handed to the WebView: drop the base64 copy.
+        if (send.state.nextIndex >= send.state.total) {
+            chunkSendRef.current = null;
+        }
+    }, []);
+
     const sendPdfChunks = useCallback(async () => {
-        if (!book?.uri) return;
+        if (!book?.uri || chunkSendRef.current) return;
         try {
             const file = new ExpoFile(book.uri);
             const base64Data = await file.base64();
-            const chunkSize = 256 * 1024;
-            const total = calculatePdfChunks(base64Data.length, chunkSize);
-            for (let i = 0; i < total; i++) {
-                const chunk = base64Data.substring(i * chunkSize, (i + 1) * chunkSize);
-                webviewRef.current?.injectJavaScript(`
-                    if (window.receivePdfChunk) {
-                        window.receivePdfChunk(${i}, ${total}, ${JSON.stringify(chunk)});
-                    }
-                    true;
-                `);
-            }
+            chunkSendRef.current = {
+                state: createPdfChunkSender(calculatePdfChunks(base64Data.length, PDF_CHUNK_SIZE)),
+                base64Data,
+            };
+            pumpPdfChunks();
         } catch (err: any) {
             webviewRef.current?.injectJavaScript(`
                 if (window.handlePdfError) {
@@ -88,7 +119,7 @@ export default function PDFReaderScreen() {
                 true;
             `);
         }
-    }, [book]);
+    }, [book, pumpPdfChunks]);
 
     const parseImageDataUrl = useCallback((dataUrl: string) => {
         const match = /^data:image\/([a-z0-9+.-]+);base64,(.*)$/i.exec(dataUrl);
@@ -214,6 +245,20 @@ export default function PDFReaderScreen() {
                 case "requestChunks":
                     sendPdfChunks();
                     break;
+                case "chunkAck": {
+                    const send = chunkSendRef.current;
+                    if (send && acknowledgePdfChunk(send.state, data.index)) {
+                        if (isPdfChunkSendComplete(send.state)) {
+                            chunkSendRef.current = null;
+                        } else {
+                            pumpPdfChunks();
+                        }
+                    }
+                    break;
+                }
+                case "chunkError":
+                    chunkSendRef.current = null;
+                    break;
                 case "pageChanged":
                     setCurrentPage(data.page);
                     saveProgress(data.page);
@@ -277,7 +322,7 @@ export default function PDFReaderScreen() {
                     break;
             }
         } catch { }
-    }, [saveProgress, copyPdfPageImage, copyPdfCompositeImage, sharePdfPageImage, savePdfCover, sendPdfChunks, book, showToast]);
+    }, [saveProgress, copyPdfPageImage, copyPdfCompositeImage, sharePdfPageImage, savePdfCover, sendPdfChunks, pumpPdfChunks, book, showToast]);
 
     const sendCommand = (cmd: string, args: any = {}) => {
         webviewRef.current?.injectJavaScript(`
@@ -463,7 +508,11 @@ ${PDFJS_BOOTSTRAP}
     var pageTexts = {};
     var selectedPages = new Set();
     var renderingPages = {};
-    var receivedChunks = [];
+    // Chunks are decoded as they arrive: keeping the base64 copy around would
+    // double the memory held by the WebView for large PDFs.
+    var decodedChunks = [];
+    var decodedLength = 0;
+    var receivedChunkCount = 0;
     var totalExpectedChunks = 0;
     var currentVisiblePage = 1;
     // Keep only a small window of rendered canvases; long PDFs otherwise pin
@@ -471,21 +520,40 @@ ${PDFJS_BOOTSTRAP}
     var MAX_PAGE_CANVAS_CACHE = 7;
 
     window.receivePdfChunk = function(index, total, chunk) {
-        receivedChunks[index] = chunk;
-        totalExpectedChunks = total;
-        var count = Object.keys(receivedChunks).length;
-        var indicator = document.getElementById("loading-indicator");
-        if (indicator) indicator.textContent = "Loading PDF (" + Math.round((count / total) * 100) + "%)...";
-
-        if (count === total) {
-            var fullBase64 = receivedChunks.join("");
-            var binary = atob(fullBase64);
-            var len = binary.length;
-            var bytes = new Uint8Array(len);
-            for (var i = 0; i < len; i++) {
+        if (totalExpectedChunks === 0) totalExpectedChunks = total;
+        if (decodedChunks[index]) {
+            window.ReactNativeWebView.postMessage(JSON.stringify({ type: "chunkAck", index: index }));
+            return;
+        }
+        try {
+            var binary = atob(chunk);
+            var bytes = new Uint8Array(binary.length);
+            for (var i = 0; i < binary.length; i++) {
                 bytes[i] = binary.charCodeAt(i);
             }
-            initPdfWithData(bytes);
+            decodedChunks[index] = bytes;
+            decodedLength += bytes.length;
+            receivedChunkCount++;
+        } catch (e) {
+            window.ReactNativeWebView.postMessage(JSON.stringify({ type: "chunkError", index: index }));
+            return;
+        }
+        var indicator = document.getElementById("loading-indicator");
+        if (indicator) indicator.textContent = "Loading PDF (" + Math.round((receivedChunkCount / total) * 100) + "%)...";
+        window.ReactNativeWebView.postMessage(JSON.stringify({ type: "chunkAck", index: index }));
+
+        if (receivedChunkCount === total) {
+            var fullBytes = new Uint8Array(decodedLength);
+            var offset = 0;
+            for (var j = 0; j < total; j++) {
+                fullBytes.set(decodedChunks[j], offset);
+                offset += decodedChunks[j].length;
+            }
+            decodedChunks = [];
+            decodedLength = 0;
+            receivedChunkCount = 0;
+            totalExpectedChunks = 0;
+            initPdfWithData(fullBytes);
         }
     };
 

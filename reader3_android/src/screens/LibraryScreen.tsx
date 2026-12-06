@@ -11,6 +11,7 @@ import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import FontAwesome from '@expo/vector-icons/FontAwesome';
 import { extractEpubCover } from '../utils/coverHelpers.ts';
+import { applyCoverResult, selectBooksForCoverExtraction } from '../utils/coverQueue.ts';
 import { PDFJS_BOOTSTRAP, PDFJS_DOCUMENT_OPTIONS } from '../utils/pdfjsBootstrap.ts';
 
 const BOOKS_STORAGE_KEY = '@reader3:books';
@@ -23,6 +24,8 @@ export type BookEntry = {
     type: 'pdf' | 'epub';
     addedAt: number;
     coverUri?: string;
+    /** Persisted marker: cover extraction already ran and found nothing. */
+    coverUnavailable?: boolean;
 };
 
 const PDF_COVER_EXTRACTOR_HTML = `<!DOCTYPE html>
@@ -56,11 +59,15 @@ function loadPdfArrayBuffer(uri) {
     });
 }
 
+var coverExtractionBusy = false;
 window.extractCover = async function(id, fileUri) {
+    if (coverExtractionBusy) return;
+    coverExtractionBusy = true;
+    var doc = null;
     try {
         await window.pdfjsReady;
         var uint8 = await loadPdfArrayBuffer(fileUri);
-        var doc = await pdfjsLib.getDocument({ data: uint8, ${PDFJS_DOCUMENT_OPTIONS} }).promise;
+        doc = await pdfjsLib.getDocument({ data: uint8, ${PDFJS_DOCUMENT_OPTIONS} }).promise;
         var page = await doc.getPage(1);
         var baseViewport = page.getViewport({ scale: 1 });
         var scale = 240 / baseViewport.width;
@@ -73,7 +80,12 @@ window.extractCover = async function(id, fileUri) {
         var dataUrl = canvas.toDataURL('image/jpeg', 0.85);
         window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'pdfCover', id: id, dataUrl: dataUrl }));
     } catch(e) {
-        window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'pdfCoverError', id: id, message: e.message }));
+        window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'pdfCoverError', id: id, message: e.message || String(e) }));
+    } finally {
+        if (doc) {
+            try { await doc.destroy(); } catch(e) {}
+        }
+        coverExtractionBusy = false;
     }
 };
 </script>
@@ -86,15 +98,79 @@ export default function LibraryScreen() {
     const navigation = useNavigation<any>();
     const insets = useSafeAreaInsets();
     const pdfWebviewRef = useRef<WebView<object>>(null);
+    const booksRef = useRef<BookEntry[]>([]);
+    const coverQueueRef = useRef<BookEntry[]>([]);
+    const coverQueueRunningRef = useRef(false);
+    const isFocusedRef = useRef(false);
+    const pdfWebviewReadyRef = useRef(false);
+    const pendingPdfCoverResolvers = useRef(new Map<string, (coverUri: string | null | undefined) => void>());
 
-    const triggerPdfCoverExtraction = useCallback((id: string, uri: string) => {
-        pdfWebviewRef.current?.injectJavaScript(`
-            if (window.extractCover) {
-                window.extractCover(${JSON.stringify(id)}, ${JSON.stringify(uri)});
-            }
-            true;
-        `);
+    const applyBooksUpdate = useCallback((updater: (previous: BookEntry[]) => BookEntry[]) => {
+        const updated = updater(booksRef.current);
+        booksRef.current = updated;
+        setBooks(updated);
+        AsyncStorage.setItem(BOOKS_STORAGE_KEY, JSON.stringify(updated)).catch(() => {});
     }, []);
+
+    const extractPdfCover = useCallback((id: string, uri: string): Promise<string | null | undefined> => {
+        return new Promise(resolve => {
+            let timeout: ReturnType<typeof setTimeout>;
+            const finish = (coverUri: string | null | undefined) => {
+                clearTimeout(timeout);
+                pendingPdfCoverResolvers.current.delete(id);
+                resolve(coverUri);
+            };
+            // A timeout is not proof that the book has no cover: leave it
+            // unmarked so a later library visit can try again.
+            timeout = setTimeout(() => finish(undefined), 30000);
+            pendingPdfCoverResolvers.current.set(id, finish);
+            pdfWebviewRef.current?.injectJavaScript(`
+                if (window.extractCover) {
+                    window.extractCover(${JSON.stringify(id)}, ${JSON.stringify(uri)});
+                }
+                true;
+            `);
+        });
+    }, []);
+
+    const processCoverQueue = useCallback(async () => {
+        if (coverQueueRunningRef.current) return;
+        coverQueueRunningRef.current = true;
+        try {
+            while (coverQueueRef.current.length > 0 && isFocusedRef.current) {
+                const queued = coverQueueRef.current[0];
+                const current = booksRef.current.find(book => book.id === queued.id);
+                if (!current || current.coverUri || current.coverUnavailable) {
+                    coverQueueRef.current.shift();
+                    continue;
+                }
+                if (queued.type === 'pdf' && !pdfWebviewReadyRef.current) {
+                    // onLoad restarts the queue once the hidden WebView is ready.
+                    return;
+                }
+                coverQueueRef.current.shift();
+
+                // One extraction at a time: no concurrent full-file reads.
+                const coverUri = queued.type === 'epub'
+                    ? await extractEpubCover(queued.uri, queued.id)
+                    : await extractPdfCover(queued.id, queued.uri);
+
+                if (!isFocusedRef.current) return;
+                if (coverUri === undefined) continue;
+                applyBooksUpdate(previous => applyCoverResult(previous, queued.id, coverUri));
+            }
+        } finally {
+            coverQueueRunningRef.current = false;
+        }
+    }, [applyBooksUpdate, extractPdfCover]);
+
+    const enqueueCoverExtraction = useCallback((entries: BookEntry[]) => {
+        const queuedIds = new Set(coverQueueRef.current.map(book => book.id));
+        const targets = selectBooksForCoverExtraction(entries, queuedIds);
+        if (targets.length === 0) return;
+        coverQueueRef.current.push(...targets);
+        void processCoverQueue();
+    }, [processCoverQueue]);
 
     const loadBooks = useCallback(async () => {
         try {
@@ -102,62 +178,62 @@ export default function LibraryScreen() {
             const storedBooks = await AsyncStorage.getItem(BOOKS_STORAGE_KEY);
             if (storedBooks) {
                 const parsed: BookEntry[] = JSON.parse(storedBooks);
+                booksRef.current = parsed;
                 setBooks(parsed);
-
-                // Background cover extraction for any books missing covers
-                for (const b of parsed) {
-                    if (!b.coverUri) {
-                        if (b.type === 'epub') {
-                            extractEpubCover(b.uri, b.id).then(cUri => {
-                                if (cUri) {
-                                    setBooks(prev => {
-                                        const updated = prev.map(book => book.id === b.id ? { ...book, coverUri: cUri } : book);
-                                        AsyncStorage.setItem(BOOKS_STORAGE_KEY, JSON.stringify(updated));
-                                        return updated;
-                                    });
-                                }
-                            }).catch(() => {});
-                        } else if (b.type === 'pdf') {
-                            triggerPdfCoverExtraction(b.id, b.uri);
-                        }
-                    }
-                }
+                enqueueCoverExtraction(parsed);
             }
         } catch { } finally {
             setRefreshing(false);
         }
-    }, [triggerPdfCoverExtraction]);
+    }, [enqueueCoverExtraction]);
 
     useFocusEffect(
         useCallback(() => {
+            isFocusedRef.current = true;
             loadBooks();
+            return () => {
+                isFocusedRef.current = false;
+                coverQueueRef.current = [];
+            };
         }, [loadBooks])
     );
 
     const saveBooks = async (newBooks: BookEntry[]) => {
         try {
-            await AsyncStorage.setItem(BOOKS_STORAGE_KEY, JSON.stringify(newBooks));
+            booksRef.current = newBooks;
             setBooks(newBooks);
+            await AsyncStorage.setItem(BOOKS_STORAGE_KEY, JSON.stringify(newBooks));
         } catch { }
     };
 
     const onPdfCoverMessage = (event: WebViewMessageEvent) => {
+        let bookId: string | null = null;
+        let coverUri: string | null = null;
         try {
             const data = JSON.parse(event.nativeEvent.data);
-            if (data.type === 'pdfCover' && data.id && data.dataUrl) {
+            bookId = typeof data.id === 'string' ? data.id : null;
+            if (data.type === 'pdfCover' && bookId && data.dataUrl) {
+                const id = bookId;
                 const base64 = data.dataUrl.replace(/^data:image\/[a-z]+;base64,/, '');
                 const coversDir = new Directory(Paths.document, 'covers');
                 if (!coversDir.exists) coversDir.create();
-                const coverFile = new File(coversDir, `${data.id}_cover.jpg`);
+                const coverFile = new File(coversDir, `${id}_cover.jpg`);
                 coverFile.write(base64, { encoding: 'base64' });
-
-                setBooks(prev => {
-                    const updated = prev.map(b => b.id === data.id ? { ...b, coverUri: coverFile.uri } : b);
-                    AsyncStorage.setItem(BOOKS_STORAGE_KEY, JSON.stringify(updated));
-                    return updated;
-                });
+                coverUri = coverFile.uri;
+                applyBooksUpdate(previous => applyCoverResult(previous, id, coverFile.uri));
+            } else if (data.type === 'pdfCoverError' && bookId) {
+                const id = bookId;
+                applyBooksUpdate(previous => applyCoverResult(previous, id, null));
             }
-        } catch { }
+        } catch { } finally {
+            if (bookId) {
+                const resolver = pendingPdfCoverResolvers.current.get(bookId);
+                if (resolver) {
+                    pendingPdfCoverResolvers.current.delete(bookId);
+                    resolver(coverUri);
+                }
+            }
+        }
     };
 
     const handleImport = async () => {
@@ -188,14 +264,6 @@ export default function LibraryScreen() {
                 const sourceFile = new File(file.uri);
                 sourceFile.copy(newFile);
 
-                let coverUri: string | undefined = undefined;
-                if (type === 'epub') {
-                    try {
-                        const extracted = await extractEpubCover(newFile.uri, id);
-                        if (extracted) coverUri = extracted;
-                    } catch { }
-                }
-
                 const newBook: BookEntry = {
                     id,
                     title: file.name.replace(/\.[^/.]+$/, ''),
@@ -203,15 +271,10 @@ export default function LibraryScreen() {
                     uri: newFile.uri,
                     type,
                     addedAt: Date.now(),
-                    coverUri,
                 };
 
-                const updated = [newBook, ...books];
-                await saveBooks(updated);
-
-                if (type === 'pdf') {
-                    triggerPdfCoverExtraction(id, newFile.uri);
-                }
+                await saveBooks([newBook, ...booksRef.current]);
+                enqueueCoverExtraction([newBook]);
             }
         } catch (err: any) {
             Alert.alert('Import Failed', err.message || 'Failed to import document.');
@@ -227,8 +290,9 @@ export default function LibraryScreen() {
     };
 
     const handleDeleteBook = async (bookId: string) => {
-        const bookToDelete = books.find(b => b.id === bookId);
+        const bookToDelete = booksRef.current.find(b => b.id === bookId);
         if (!bookToDelete) return;
+        coverQueueRef.current = coverQueueRef.current.filter(book => book.id !== bookId);
 
         try {
             const file = new File(bookToDelete.uri);
@@ -240,7 +304,7 @@ export default function LibraryScreen() {
                 if (coverFile.exists) coverFile.delete();
             }
 
-            const updatedBooks = books.filter(b => b.id !== bookId);
+            const updatedBooks = booksRef.current.filter(b => b.id !== bookId);
             await saveBooks(updatedBooks);
         } catch { }
     };
@@ -337,6 +401,10 @@ export default function LibraryScreen() {
                 allowFileAccess={true}
                 allowFileAccessFromFileURLs={true}
                 allowUniversalAccessFromFileURLs={true}
+                onLoad={() => {
+                    pdfWebviewReadyRef.current = true;
+                    void processCoverQueue();
+                }}
                 onMessage={onPdfCoverMessage}
             />
         </View>
