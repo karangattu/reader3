@@ -648,6 +648,134 @@
             #dictionary-popup { min-width: 0; width: calc(100vw - 32px); max-width: 420px; }
             .reader-settings-card { border-radius: 12px; }
         }
+        /* Icon motion */
+        .action-btn i,
+        .toolbar-btn i,
+        .panel-close i,
+        .dict-close i,
+        .resume-dismiss i,
+        .search-btn i,
+        .panel-export-btn i,
+        .pdf-copy-image-btn i,
+        .bookmark-action-btn i,
+        .vocab-delete i,
+        .annot-actions button i,
+        .annot-export-btn i,
+        .highlight-menu-item i,
+        #selection-toolbar button i,
+        .toc-copied-badge i,
+        .pdf-page-copied-badge i,
+        .stat-label .fa-fire {
+            display: inline-block;
+            transform-origin: center;
+            transition: transform var(--reader-motion-base) var(--reader-ease-standard);
+        }
+
+        @keyframes reader-icon-pop {
+            0% { transform: scale(1); }
+            45% { transform: scale(1.18) rotate(-4deg); }
+            100% { transform: scale(1) rotate(0deg); }
+        }
+
+        @keyframes reader-icon-wiggle {
+            0%, 100% { transform: rotate(0deg); }
+            30% { transform: rotate(-10deg); }
+            70% { transform: rotate(10deg); }
+        }
+
+        @keyframes reader-icon-flame {
+            0%, 100% { transform: scale(1) rotate(-2deg); }
+            50% { transform: scale(1.12) rotate(3deg); }
+        }
+
+        @keyframes reader-icon-float {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-4px); }
+        }
+
+        /* Hover and focus feedback */
+        .action-btn:hover i,
+        .action-btn:focus-visible i,
+        .toolbar-btn:hover i,
+        .toolbar-btn:focus-visible i,
+        .pdf-copy-image-btn:hover i,
+        .pdf-copy-image-btn:focus-visible i,
+        .panel-export-btn:hover i,
+        .panel-export-btn:focus-visible i,
+        .annot-export-btn:hover i,
+        .annot-export-btn:focus-visible i,
+        .highlight-menu-item:hover i,
+        .highlight-menu-item:focus-visible i,
+        #selection-toolbar button:hover i,
+        #selection-toolbar button:focus-visible i,
+        .annot-actions button:hover i,
+        .annot-actions button:focus-visible i {
+            animation: reader-icon-pop var(--reader-motion-slow) var(--reader-ease-standard);
+        }
+
+        .panel-close:hover i,
+        .panel-close:focus-visible i,
+        .dict-close:hover i,
+        .dict-close:focus-visible i,
+        .resume-dismiss:hover i,
+        .resume-dismiss:focus-visible i,
+        #selection-toolbar button:hover .fa-xmark,
+        #selection-toolbar button:focus-visible .fa-xmark {
+            animation: none;
+            transform: rotate(90deg);
+        }
+
+        .search-btn:hover i,
+        .search-btn:focus-visible i,
+        .action-btn:hover .fa-magnifying-glass,
+        .action-btn:focus-visible .fa-magnifying-glass {
+            animation: reader-icon-wiggle var(--reader-motion-slow) var(--reader-ease-standard);
+        }
+
+        .toolbar-btn:hover .fa-rotate-left,
+        .toolbar-btn:focus-visible .fa-rotate-left {
+            animation: none;
+            transform: rotate(-180deg);
+        }
+
+        .bookmark-action-btn:hover i,
+        .bookmark-action-btn:focus-visible i,
+        .vocab-delete:hover i,
+        .vocab-delete:focus-visible i,
+        .annot-actions button:hover .fa-trash-can,
+        .annot-actions button:focus-visible .fa-trash-can,
+        .highlight-menu-item.delete:hover i,
+        .highlight-menu-item.delete:focus-visible i {
+            animation: reader-icon-wiggle var(--reader-motion-base) var(--reader-ease-standard);
+        }
+
+        .action-btn:active i,
+        .toolbar-btn:active i,
+        .search-btn:active i,
+        .pdf-copy-image-btn:active i,
+        #selection-toolbar button:active i {
+            animation: none;
+            transform: scale(0.9);
+        }
+
+        /* Ambient and status icon motion */
+        .stat-label .fa-fire {
+            animation: reader-icon-flame 1.8s var(--reader-ease-standard) infinite;
+        }
+
+        .empty-state-icon i {
+            animation: reader-icon-float 3.2s var(--reader-ease-standard) infinite;
+        }
+
+        .toc-copied-badge.visible i,
+        .pdf-page-copied-badge.visible i,
+        .pdf-copy-image-btn.copied i,
+        .pdf-copy-image-btn.downloaded i,
+        .pdf-multi-copy-btn.copied i,
+        .pdf-multi-copy-btn.downloaded i {
+            animation: reader-icon-pop var(--reader-motion-slow) var(--reader-ease-enter);
+        }
+
         /* Component entrance animation */
         @keyframes reader-modal-in {
             from { opacity: 0; transform: scale(0.97) translateY(10px); }
@@ -666,6 +794,16 @@
         /* Toast nudge */
         #copy-toast.visible {
             animation: reader-modal-in var(--reader-motion-fast) var(--reader-ease-enter);
+        }
+
+        /* Respect reduced motion */
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                animation-duration: 0.001ms !important;
+                animation-iteration-count: 1 !important;
+                transition-duration: 0.001ms !important;
+                scroll-behavior: auto !important;
+            }
         }
 
     </style>

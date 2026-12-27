@@ -1380,6 +1380,128 @@
             flex: 1;
             font-size: 0.95em;
         }
+        /* Icon motion */
+        .btn i,
+        .btn-ghost i,
+        .search-btn i,
+        .view-btn i,
+        .add-collection-btn i,
+        .collection-chip > i:first-child,
+        .icon-option i,
+        .modal-close i,
+        .collection-action-btn i,
+        .manage-collection-actions button i,
+        .manage-collection-icon i,
+        .book-assignment-icon i,
+        .recently-read-title i,
+        .upload-drop-hint i,
+        .book-cover-placeholder i,
+        .recent-book-cover-placeholder i {
+            display: inline-block;
+            transform-origin: center;
+            transition: transform var(--lib-motion-base) var(--lib-ease-standard);
+        }
+
+        @keyframes lib-icon-pop {
+            0% { transform: scale(1); }
+            45% { transform: scale(1.18) rotate(-4deg); }
+            100% { transform: scale(1) rotate(0deg); }
+        }
+
+        @keyframes lib-icon-wiggle {
+            0%, 100% { transform: rotate(0deg); }
+            30% { transform: rotate(-10deg); }
+            70% { transform: rotate(10deg); }
+        }
+
+        @keyframes lib-icon-beat {
+            0%, 100% { transform: scale(1); }
+            15% { transform: scale(1.22); }
+            30% { transform: scale(1); }
+            45% { transform: scale(1.16); }
+            60% { transform: scale(1); }
+        }
+
+        @keyframes lib-icon-bounce {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-3px); }
+        }
+
+        @keyframes lib-icon-float {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-4px); }
+        }
+
+        /* Hover and focus feedback */
+        .btn:hover i,
+        .btn:focus-visible i,
+        .view-btn:hover i,
+        .view-btn:focus-visible i,
+        .collection-chip:hover > i:first-child,
+        .manage-collection-actions button:hover i,
+        .manage-collection-actions button:focus-visible i,
+        .manage-collection-item:hover .manage-collection-icon i,
+        .book-assignment-item:hover .book-assignment-icon i,
+        .icon-option:hover i,
+        .icon-option:focus-visible i {
+            animation: lib-icon-pop var(--lib-motion-slow) var(--lib-ease-standard);
+        }
+
+        .btn-ghost:hover i,
+        .btn-ghost:focus-visible i {
+            animation: none;
+            transform: rotate(-180deg);
+        }
+
+        .search-btn:hover i,
+        .search-btn:focus-visible i {
+            animation: lib-icon-wiggle var(--lib-motion-slow) var(--lib-ease-standard);
+        }
+
+        .modal-close:hover i,
+        .modal-close:focus-visible i {
+            animation: none;
+            transform: rotate(90deg);
+        }
+
+        .collection-action-btn:hover i,
+        .collection-action-btn:focus-visible i,
+        .delete-collection-btn:hover i,
+        .delete-collection-btn:focus-visible i {
+            animation: lib-icon-wiggle var(--lib-motion-base) var(--lib-ease-standard);
+        }
+
+        .icon-option[data-icon="heart"]:hover i {
+            animation: lib-icon-beat var(--lib-motion-base) var(--lib-ease-standard);
+        }
+
+        .icon-option.selected i {
+            animation: lib-icon-pop var(--lib-motion-slow) var(--lib-ease-enter);
+        }
+
+        .btn:active i,
+        .btn-ghost:active i,
+        .search-btn:active i,
+        .view-btn:active i,
+        .icon-option:active i {
+            animation: none;
+            transform: scale(0.9);
+        }
+
+        /* Ambient icon motion */
+        .book-cover-placeholder i,
+        .recent-book-cover-placeholder i {
+            animation: lib-icon-float 3.2s var(--lib-ease-standard) infinite;
+        }
+
+        .upload-drop-hint i {
+            animation: lib-icon-bounce 1.1s ease-in-out infinite;
+        }
+
+        .empty-state-illustration svg {
+            animation: lib-icon-float 3.6s var(--lib-ease-standard) infinite;
+        }
+
         /* Component entrance animation */
         @keyframes lib-modal-in {
             from { opacity: 0; transform: scale(0.96) translateY(8px); }
