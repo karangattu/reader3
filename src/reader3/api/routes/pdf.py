@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import os
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 
 from reader3.api.deps import (
     BOOKS_DIR,

@@ -8,8 +8,6 @@ import shutil
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse
 
-from reader3.storage.search import get_exact_search_index
-
 from reader3.api.deps import (
     BOOKS_DIR,
     MAX_UPLOAD_MB,
@@ -24,6 +22,7 @@ from reader3.api.deps import (
     user_data_manager,
     write_book_metadata,
 )
+from reader3.storage.search import get_exact_search_index
 
 router = APIRouter()
 

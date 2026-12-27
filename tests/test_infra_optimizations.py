@@ -20,7 +20,6 @@ from reader3.storage.jobs import UploadJobStore
 from reader3.storage.search import get_exact_search_index
 from reader3.storage.user_data import Bookmark, Highlight, UserDataManager, generate_id
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 

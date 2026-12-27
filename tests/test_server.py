@@ -20,7 +20,14 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import server
-from reader3 import Book, BookMetadata, ChapterContent, TOCEntry, save_to_json, save_to_pickle
+from reader3 import (
+    Book,
+    BookMetadata,
+    ChapterContent,
+    TOCEntry,
+    save_to_json,
+    save_to_pickle,
+)
 from server import app
 
 

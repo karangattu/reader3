@@ -38,7 +38,11 @@
           }
         }
       ],
-      "./plugins/with-pdfjs.cjs"
+      "./plugins/with-pdfjs.cjs",
+      "expo-image",
+      "expo-sharing",
+      "expo-status-bar",
+      "expo-web-browser"
     ],
     "experiments": {
       "reactCompiler": true

@@ -187,6 +187,20 @@ class TestPdfReaderMetadata:
         assert "data-page-height=" in response.text
 
 
+class TestPdfExport:
+    def test_export_endpoint_serves_pdf(self, client, processed_pdf_book):
+        book_id, _ = processed_pdf_book
+
+        response = client.post(
+            f"/api/v1/pdf/{book_id}/export",
+            json={"start_page": 0, "end_page": 0},
+        )
+
+        assert response.status_code == 200
+        assert response.headers["content-type"] == "application/pdf"
+        assert response.content.startswith(b"%PDF")
+
+
 class TestPdfReprocess:
     def test_reprocess_uses_stored_source_pdf(self, client, processed_pdf_book):
         book_id, book_dir = processed_pdf_book
