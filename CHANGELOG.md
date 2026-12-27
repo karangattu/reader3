@@ -4,8 +4,13 @@ All notable changes to Reader3 will be documented in this file.
 
 ## [Unreleased]
 
+---
+
+## [1.10.1] - 2026-12-27
+
 ### Added
 
+- **Icon animations** — Library and reader icons now give hover, focus, and press feedback, with gentle ambient motion for status and empty-state icons. All icon motion uses the shared motion tokens and respects reduced-motion preferences.
 - **Library theming** — The library shelf now follows the reader theme (Paper/Sepia/Night), and an **Auto (system)** theme option follows `prefers-color-scheme`.
 - **Text alignment setting** — Justified vs. left-aligned text with automatic hyphenation to avoid wide word gaps.
 - **Self-hosted fonts** — Reading typefaces are bundled locally (no Google Fonts request), working fully offline.
@@ -25,11 +30,14 @@ All notable changes to Reader3 will be documented in this file.
 - **Safari/iOS image copy** — Clipboard writes now start inside the click gesture with a `Promise<Blob>`, so Safari no longer falls back to download.
 - **PDF source lookup** — Reprocessing and exporting now use the `source.pdf` stored inside the book directory, so they work after the original upload has been removed.
 - **Copy-image memory** — Rendered copy/export pages are cached on disk instead of in an in-process LRU, and render dimensions are capped to avoid memory spikes at high DPI.
+- **PDF export** — Fixed a missing background-task import that made successful PDF page exports fail with a `NameError`.
 
 ### Technical
 
 - Consolidated the duplicate `templates/` and `src/reader3/templates/` directories into the repo-root `templates/`.
 - Unified the reader accent color (was a pink/blue mix) onto the blue/purple scale.
+- **Infrastructure performance** — Optimized storage, caching, uploads, and search, with regression tests and documented performance configuration.
+- **Android dependency alignment** — Updated the Expo SDK 58 packages and lockfile so `expo install --check` passes in CI again.
 
 ---
 
